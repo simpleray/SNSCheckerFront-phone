@@ -11,41 +11,41 @@ type ResponseType = {
   indirect_percent: number
 }
 
-/* 実APIを使うときはこの実装に切替
-async function fetchAnalyze(text: string): Promise<ResponseType> {
-  const res = await fetch('https://snscheckerback-phone.onrender.com/analyze', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text }),
-  })
-  if (!res.ok) throw new Error('API通信エラー')
-  return (await res.json()) as ResponseType
-}
-*/
+const API_URL = 'http://57.180.14.128:8000/analyze'
 
-// デモ用ダミー
 async function fetchAnalyze(text: string): Promise<ResponseType> {
-  const paragraphs = [
-    '分析結果サンプルA：この文章は感情の直接的な指標が高めです。運用時は文脈の確認を推奨します。',
-    '分析結果サンプルB：間接的な要素が目立ちます。追加のコンテキストを確認してください。',
-    '分析結果サンプルC：バランスは良好です。引き続き観察を継続してください。',
-  ]
-  const direct = Math.floor(Math.random() * 101)
-  const indirect = Math.floor(Math.random() * 101)
-  const detail = paragraphs[Math.floor(Math.random() * paragraphs.length)]
-  return new Promise((resolve) =>
-    setTimeout(() => resolve({ detail, direct_percent: direct, indirect_percent: indirect }), 400)
-  )
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 15000)
+  try {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+      signal: ctrl.signal,
+    })
+    if (!res.ok) {
+      const t = await res.text().catch(() => '')
+      throw new Error(`API ${res.status}: ${t || 'エラー'}`)
+    }
+    const json = (await res.json()) as ResponseType
+    if (
+      typeof json.detail !== 'string' ||
+      typeof json.direct_percent !== 'number' ||
+      typeof json.indirect_percent !== 'number'
+    ) throw new Error('予期しないレスポンス形式')
+    return json
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 function Ring({
   label, value, size = 160, stroke = 14, onPress,
 }: { label: string; value: number; size?: number; stroke?: number; onPress?: () => void }) {
+  const v = Math.max(0, Math.min(100, value))
   const r = (size - stroke) / 2
   const C = 2 * Math.PI * r
-  const v = Math.max(0, Math.min(100, value))
   const dash = (C * v) / 100
-
   return (
     <Pressable onPress={onPress} style={styles.ringPressable} android_ripple={{ color:'#e3f2fd', radius: size/2 }}>
       <View style={{ width:size, height:size }}>
@@ -83,11 +83,15 @@ export default function HomeScreen() {
   const score: 'good'|'normal'|'bad' = maxPercent < 30 ? 'good' : maxPercent < 60 ? 'normal' : 'bad'
 
   const onAnalyze = async () => {
-    if (!text.trim()) { Alert.alert('入力エラー', 'テキストを入力してください'); return }
+    const v = text.trim()
+    if (!v) { Alert.alert('入力エラー', 'テキストを入力してください'); return }
     setLoading(true); setShowDetail(false)
-    try { setResult(await fetchAnalyze(text)) }
-    catch { Alert.alert('エラー', '分析に失敗しました') }
-    finally { setLoading(false) }
+    try {
+      const r = await fetchAnalyze(v)
+      setResult(r)
+    } catch (e: any) {
+      Alert.alert('エラー', e?.message || '分析に失敗しました')
+    } finally { setLoading(false) }
   }
 
   const clearAll = () => { setText(''); setResult(null); setShowDetail(false) }
@@ -163,7 +167,6 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  // レイアウト
   container: { padding: 12, paddingBottom: 24 },
   topBar: {
     height: 52, backgroundColor:'#1976D2',
@@ -174,14 +177,12 @@ const styles = StyleSheet.create({
   topClear: { paddingHorizontal:12, paddingVertical:6, backgroundColor:'#0F6CBD', borderRadius:6 },
   topClearText: { color:'#fff', fontSize:14 },
 
-  // カード
   card: {
     backgroundColor:'#FFFFFF', borderRadius:12, padding:12,
     shadowColor:'#000', shadowOpacity:0.08, shadowRadius:8, shadowOffset:{ width:0, height:3 },
     elevation:2, marginTop:12
   },
 
-  // 入力
   label: { color:'#455A64', marginBottom:8 },
   input: {
     minHeight:120, borderWidth:1, borderColor:'#CFD8DC', borderRadius:8,
@@ -193,7 +194,6 @@ const styles = StyleSheet.create({
   },
   primaryBtnText: { color:'#fff', fontSize:18, fontWeight:'600' },
 
-  // リング
   ringsRow: { flexDirection:'row', justifyContent:'space-between', gap:12, marginTop:8 },
   ringCard: {
     flex:1, alignItems:'center', justifyContent:'center',
@@ -208,20 +208,13 @@ const styles = StyleSheet.create({
   percentage: { fontSize:26, fontWeight:'bold', color:'#263238' },
   ringDetail: { color:'#78909C', marginTop:2, fontSize:12 },
 
-  // 詳細
   detailBox: {
     marginTop:12, padding:12, backgroundColor:'#E3F2FD',
     borderRadius:10, borderWidth:1, borderColor:'#BBDEFB'
   },
-  detailText: { color:'#37474F', fontSize:16, lineHeight:22 }, // クリップ回避：maxHeight等は不使用
+  detailText: { color:'#37474F', fontSize:16, lineHeight:22 },
 
-  // キャラクター
   characterWrap:{ alignItems:'center', marginTop:8 },
   character:{ width:200, height:200 },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#37474F',
-    marginBottom: 6,
-  },
+  sectionTitle: { fontSize:16, fontWeight:'600', color:'#37474F', marginBottom:6 },
 })
